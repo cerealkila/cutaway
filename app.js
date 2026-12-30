@@ -1,8 +1,8 @@
 // Saved progress, backup and start-up.
 import { start } from './view.js';
 import { LESSONS } from './lessons.js';
-export const VERSION = '1.0';
-const APP = 'cutaway', IDS = LESSONS.map(l => l.id);
+export const VERSION = '1.1';
+const APP = 'cutaway', IDS = LESSONS.map(l => l.id), GAMES = ['game:up', 'game:down', 'game:corners'];
 let db = null; const mem = new Map();
 
 function openDB() {
@@ -20,7 +20,7 @@ function tx(mode, fn) {
 }
 // Only known lessons with sensible numbers are ever stored or shown.
 export function valid(x) {
-  return !!x && typeof x === 'object' && IDS.includes(x.id) && Number.isInteger(x.best) && x.best >= -1 && x.best <= 3 && Number.isFinite(x.at) && x.at > 0;
+  return !!x && typeof x === 'object' && (IDS.includes(x.id) && x.best >= -1 && x.best <= 3 || GAMES.includes(x.id) && x.best >= 0 && x.best <= 100) && Number.isInteger(x.best) && Number.isFinite(x.at) && x.at > 0;
 }
 const clean = x => ({ id: x.id, best: x.best, at: x.at });
 

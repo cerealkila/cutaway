@@ -2,11 +2,12 @@
 import { LESSONS, CHAPTERS, PARTS, PART_ORDER } from './lessons.js';
 import { Stage, SCENES as S1, garage } from './scenes.js';
 import { SCENES2 } from './scenes2.js';
+import { gearsHome, gearsDrill, DRILLS, TONE } from './gears.js';
 const SCENES = { ...S1, ...SCENES2 };
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const HOME = '#f2b51d';
-let store, version, stage, holder, page, timer;
+let store, version, stage, holder, page, timer, leave = null;
 
 const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const BACK = icon('M15 5l-7 7 7 7'), NEXT = icon('M9 5l7 7-7 7');
@@ -22,9 +23,9 @@ export function start(s, v) {
 }
 function paint(color) { document.documentElement.style.setProperty('--tone', color); $('meta[name=theme-color]').content = color; }
 function route() {
-  clearInterval(timer); const h = location.hash.slice(1), l = LESSONS.find(x => x.id === h);
+  clearInterval(timer); if (leave) { leave(); leave = null; } const h = location.hash.slice(1), l = LESSONS.find(x => x.id === h);
   const c = CHAPTERS.find(x => 'chapter-' + x.id === h);
-  scrollTo(0, 0); if (l) lesson(l); else if (c) chapter(c); else if (h === 'about') about(); else home();
+  scrollTo(0, 0); if (l) lesson(l); else if (c) chapter(c); else if (h === 'about') about(); else if (h === 'gears') { paint(TONE); document.title = 'Gear trainer | Cutaway'; gearsHome(page, store); } else if (h.startsWith('gears-') && DRILLS[h.slice(6)]) { paint(TONE); document.title = DRILLS[h.slice(6)].t + ' | Cutaway'; leave = gearsDrill(page, store, stage, holder, h.slice(6)); } else home();
   const h1 = $('h1', page); if (h1 && h) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
 }
 
@@ -51,6 +52,7 @@ function home() {
         <button type="button" class="round" data-go="1" aria-label="Next part">${NEXT}</button></div>
     </section>
     ${next ? `<a class="next go" href="#${next.id}"><span>${LESSONS.some(l => store.get(l.id)) ? 'Carry on with' : 'Start with'}</span><b>${next.title}</b>${NEXT}</a>` : ''}
+    <a class="next train" href="#gears"><span>Practise manual gears, with sound</span><b>Gear trainer</b>${NEXT}</a>
     <div class="find"><label for="q">Find a lesson</label><input id="q" type="search" placeholder="Try brakes, flags or tyre" autocomplete="off"></div>
     <nav class="list" id="found" aria-label="Lessons found" hidden></nav>
     <nav class="list" id="chapters" aria-label="Chapters">${CHAPTERS.map(c => `<a href="#chapter-${c.id}" style="--c:${c.color}"><span><b>${c.title}</b><small>${c.line}</small><em>${count(c)}</em></span>${plain(c.lessons[COVER[c.id] || 0].cards[PIC[c.id] || 0][2])}</a>`).join('')}</nav>`;
@@ -94,6 +96,7 @@ function lesson(l) {
     <div class="paper"><p class="lead">${l.lead}</p>
       ${l.cards.map(([h, d, pic]) => `<article>${pic}<h2>${h}</h2><p>${d}</p></article>`).join('')}
       <section class="check"><h2>Quick check</h2><div class="qs"></div></section></div>
+    ${l.id === 'gearbox' ? `<a class="next train" href="#gears"><span>Try it yourself</span><b>Gear trainer</b>${NEXT}</a>` : ''}
     <a class="next" href="#${next.id}" style="--c:${next.color}"><span>Next lesson</span><b>${next.title}</b>${NEXT}</a>`;
   $('.slot', page).replaceWith(holder);
   if (W) {
@@ -163,7 +166,7 @@ function about() {
   });
   $('#rs', page).addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    try { if (f.size > 1e6) throw new Error('That file is not a backup.'); const k = await store.restore(await f.text()); about(); $('.note', page).textContent = k ? `Restored ${k} ${k === 1 ? 'lesson' : 'lessons'}.` : 'Nothing new in that backup.'; }
+    try { if (f.size > 1e6) throw new Error('That file is not a backup.'); const k = await store.restore(await f.text()); about(); $('.note', page).textContent = k ? `Restored ${k} ${k === 1 ? 'result' : 'results'}.` : 'Nothing new in that backup.'; }
     catch (x) { note(x.message); }
   });
   let sure = false;

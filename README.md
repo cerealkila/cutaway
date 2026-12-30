@@ -1,6 +1,6 @@
 # Cutaway
 
-See how a Formula 1 car works by cutting it open in 3D. 60 short lessons in 7 chapters, each with a 3D model you can play with, drawings and three questions.
+See how a Formula 1 car works by cutting it open in 3D. 60 short lessons in 7 chapters, each with a 3D model you can play with, drawings and three questions. It also has a gear trainer with engine sound, for practising manual gears.
 
 Open it at https://cerealkila.github.io/cutaway/ in Safari on an iPhone, then tap Share and Add to Home Screen. It works offline after the first visit, and progress stays on the phone.
 
