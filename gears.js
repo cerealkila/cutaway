@@ -6,13 +6,14 @@ import { gear } from './scenes2.js';
 /* ---------- The car ---------- */
 // Speed in km/h that each gear reaches at 12,000 rpm. Example ratios, close to an F1 car's.
 export const TOP = [0, 95, 130, 165, 200, 235, 270, 305, 342];
-export const LIMIT = 12500, LIGHT0 = 9500, CLEAN_UP = 10800;
+export const LIMIT = 12500, LIGHT0 = 9500, CLEAN_UP = 10800, LATE = 7600; // LATE: a change down that lands below this has lost its engine braking
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export const CORNERS = [
   { n: 'Hairpin', g: 2, v: 90, run: 620 }, { n: 'Medium right', g: 4, v: 160, run: 480 }, { n: 'Chicane', g: 3, v: 130, run: 560 }, { n: 'Fast left', g: 6, v: 220, run: 600 },
   { n: 'Tight left', g: 2, v: 100, run: 640 }, { n: 'Sweeper', g: 5, v: 190, run: 520 }, { n: 'Fast kink', g: 7, v: 250, run: 700 }, { n: 'Last corner', g: 3, v: 125, run: 640 }
 ];
 export const DRILLS = {
+  learn: { t: 'Downshift school', d: 'Learn it one small step at a time. Six levels, from very slow to full speed. You move up only when you can repeat it.', runs: 1, shifts: 6 },
   up: { t: 'Changing up', d: 'Hold Go. Change up as the last lights come on. Twice from 1st to 8th.', runs: 2, shifts: 14 },
   down: { t: 'Changing down', d: 'You arrive at 325 km/h in 8th. Hold Brake and work down to 2nd. Three times.', runs: 3, shifts: 18 },
   corners: { t: 'Corners', d: 'Eight corners. Brake, find the right gear, then go. This is the one that feels like a lap.', runs: 1, shifts: 8 }
@@ -52,7 +53,7 @@ export class Sim {
   down() {
     if (this.over || this.pause > 0 || this.cut > 0) return; if (this.g <= 1) { this.say('1st is the lowest gear', ''); return; } if (this.drill === 'up') { this.say('Wrong way. Change up', 'bad'); this.events.push('no'); return; }
     const r = this.rpmIn(this.g - 1); if (r > LIMIT) { this.mark(false, 'Too soon: gearbox said no'); this.refused = (this.refused || 0) + 1; this.events.push('no'); return; }
-    this.g--; this.cut = 0.03; this.limT = 0; this.events.push('down'); this.mark(r >= 8800, r >= 8800 ? 'Clean' : 'Late: the revs had dropped too far');
+    this.g--; this.cut = 0.03; this.limT = 0; this.events.push('down'); this.mark(r >= LATE, r >= LATE ? 'Clean' : 'Late: the revs had dropped too far');
     if (this.drill === 'down' && this.g === 2) this.finish();
   }
   finish() { this.pause = 1.5; }
@@ -75,6 +76,45 @@ export class Sim {
     if (this.drill === 'corners') { this.dist -= v * dt; if (this.dist <= 0) { if (this.v > this.c.v + 22) { this.wide++; this.say('Too fast. You ran wide', 'bad'); this.events.push('no'); } this.inCorner = 1.5; } }
   }
   score() { const base = this.drill === 'corners' ? 0.5 * (this.good / Math.max(1, this.total)) + 0.5 * ((this.rightGear - this.wide * 0.5) / CORNERS.length) : this.good / Math.max(1, this.total); return clamp(Math.round(base * 100), 0, 100); }
+}
+// Six levels. Each adds one thing. A miss stops the run at once and shows where you clicked.
+export const LEVELS = [
+  { t: 'See the moment', d: 'The car brakes for you, very slowly. When all the shift lights are out, time stops and waits. Click Down. That is the moment to learn.', from: 8, n: 6, need: 2, k: 0.4 },
+  { t: 'One gear', d: 'One change at a time, from any gear. Time no longer stops. Wait for the lights to go out, hear the tick, then click.', from: 0, n: 1, need: 5, k: 0.4 },
+  { t: 'Three in a row', d: 'Click, let the lights come back, wait for them to go out, click again. Start to feel the beat.', from: 0, n: 3, need: 4, k: 0.5 },
+  { t: 'You brake too', d: 'Now hold Brake yourself. All the way from 8th to 2nd.', from: 8, n: 6, need: 3, k: 0.55 },
+  { t: 'Lights only', d: 'No bar, no tick, nearly full speed. Click as the last lights are going, not after. Keep an even beat.', from: 8, n: 6, need: 3, k: 0.8 },
+  { t: 'The real thing', d: 'Full speed. The gears come about three a second, too fast to wait for each light. Keep the beat you learned and use the lights to check it. Three clean stops in a row.', from: 8, n: 6, need: 3, k: 1 }
+];
+export const OUT = LIGHT0; // revs at which the last light goes out: a safe click in every gear
+export class School extends Sim {
+  constructor(level) { super('down'); this.level = level; this.L = LEVELS[level - 1]; this.streak = 0; this.ease = 1; this.misses = { soon: 0, late: 0 }; this.fresh(); }
+  begin() {}
+  bot() { if (this.demo && this.pause <= 0 && this.cruise <= 0 && this.rpm <= OUT && this.g > this.to) this.down(); }
+  get slow() { return this.L ? this.L.k * (this.level === 6 ? 1 : this.ease) : 1; }
+  get auto() { return this.level < 4; }
+  fresh() { const n = this.L.n; this.g = this.L.from || n + 2 + Math.floor(Math.random() * (7 - n)); this.to = this.g - n; this.v = TOP[this.g] * 0.98; this.cruise = 0.7 * this.slow; this.hit = null; this.ticked = false; this.failed = false; this.say('Get ready', ''); }
+  // Highest and lowest revs at which a change down is clean from the current gear.
+  window() { const k = TOP[this.g - 1] / TOP[this.g]; return [LATE * k, LIMIT * k]; }
+  get waiting() { return this.level === 1 && this.pause <= 0 && this.cruise <= 0 && this.rpm <= OUT; }
+  cue() { return !this.over && this.pause <= 0 && this.cruise <= 0 && this.level < 4 && this.rpm <= OUT ? 'down' : ''; }
+  pedal() { return !this.auto && !this.over && this.pause <= 0 && this.cruise <= 0 ? 'brake' : ''; }
+  up() { this.say('Only Down is needed here', ''); }
+  down() {
+    if (this.over || this.pause > 0) return; if (this.cruise > 0) { this.say('Not yet. Wait for the braking', ''); return; }
+    const r = this.rpm, [lo, hi] = this.window(); if (r > hi) return this.miss('soon', r); if (r < lo) return this.miss('late', r);
+    this.hit = { r, ok: true, w: [lo, hi] }; this.hitAt = this.time; this.g--; this.ticked = false; this.events.push('down'); this.say(r > OUT ? 'Clean, but a little eager' : 'Clean', 'good');
+    if (this.g === this.to) { this.streak++; this.ease = Math.min(1, this.ease / 0.85); this.pause = 1.1 * this.slow; if (this.demo || this.streak >= this.L.need) this.passed = true; }
+  }
+  miss(why, r) { this.misses[why]++; this.hit = { r, ok: false, w: this.window() }; this.failed = true; this.streak = 0; this.ease = Math.max(0.6, this.ease * 0.85); this.events.push('no'); this.say(why === 'soon' ? `Too soon. ${Math.max(1, Math.ceil((r - OUT) / 160))} lights were still on` : 'Too late. Click as the last light goes', 'bad'); this.pause = 2.2 * this.slow; }
+  step(dt) {
+    if (this.over) return; this.time += dt;
+    if (this.pause > 0) { this.pause -= dt; if (this.pause <= 0) { if (this.passed) this.over = true; else this.fresh(); } return; }
+    if (this.cruise > 0) { this.cruise -= dt; if (this.cruise <= 0) this.say(this.auto ? 'Braking for you' : 'Hold Brake', ''); return; }
+    if (this.auto || this.demo) this.brake = 1; if (!this.brake) return; if (this.demo) this.bot(); if (this.waiting) { if (this.msg[0] !== 'Lights out. Click Down') this.say('Lights out. Click Down', 'good'); this.tick1(); return; }
+    let v = this.v / 3.6; v -= (15.3 + 0.0045 * v * v) * dt; this.v = v * 3.6; if (this.rpm <= OUT) this.tick1(); if (this.rpm < this.window()[0]) this.miss('late', this.rpm);
+  }
+  tick1() { if (!this.ticked) { this.ticked = true; if (this.level < 5) this.events.push('tick'); } }
 }
 export const ord = n => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
 
@@ -103,7 +143,8 @@ export class Sound {
     this.wh.frequency.setTargetAtTime(300 + v * 9, t, 0.03); this.wg.gain.setTargetAtTime(q * (0.008 + v / 340 * 0.022), t, 0.05);
   }
   burst(freq, len, vol, type = 'bandpass') { if (!this.x) return; const t = this.x.currentTime, s = this.x.createBufferSource(), f = this.x.createBiquadFilter(), g = this.x.createGain(); s.buffer = this.nb; f.type = type; f.frequency.value = freq; f.Q.value = 0.7; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); s.connect(f); f.connect(g); g.connect(this.out); s.start(t, Math.random() * 0.5, len + 0.02); }
-  play(e) { if (e === 'up') { this.burst(1500, 0.08, 3.4); this.burst(260, 0.11, 3.2, 'lowpass'); } else if (e === 'down') { this.burst(620, 0.1, 2.6); this.burst(180, 0.13, 3.4, 'lowpass'); } else { this.burst(140, 0.18, 6, 'lowpass'); } }
+  tick() { if (!this.x) return; const t = this.x.currentTime, o = this.x.createOscillator(), g = this.x.createGain(); o.frequency.value = 1760; g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09); o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.1); }
+  play(e) { if (e === 'tick') this.tick(); else if (e === 'up') { this.burst(1500, 0.08, 3.4); this.burst(260, 0.11, 3.2, 'lowpass'); } else if (e === 'down') { this.burst(620, 0.1, 2.6); this.burst(180, 0.13, 3.4, 'lowpass'); } else { this.burst(140, 0.18, 6, 'lowpass'); } }
   close() { if (this.x) this.x.close().catch(() => {}); this.x = null; }
 }
 
@@ -136,9 +177,9 @@ export function gearsHome(page, store) {
   page.className = 'gearsHome';
   page.innerHTML = `<header class="top"><a class="round" href="#garage" aria-label="Back to the garage">${BACK}</a><h1>Gear trainer</h1></header>
     <p class="intro">Practise manual gears by ear and by the shift lights. No steering, just timing.</p>
-    <nav class="drills" aria-label="Drills">${Object.entries(DRILLS).map(([k, d]) => `<a href="#gears-${k}"><b>${d.t}</b><small>${d.d}</small><em>${best(store, k) === null ? 'No score yet' : 'Best ' + best(store, k) + '%'}</em></a>`).join('')}</nav>
+    <nav class="drills" aria-label="Drills">${Object.entries(DRILLS).map(([k, d]) => `<a href="#gears-${k}"><b>${d.t}</b><small>${d.d}</small><em>${k === 'learn' ? (best(store, k) ? (best(store, k) >= 6 ? 'All 6 levels passed' : `Level ${best(store, k) + 1} of 6`) : 'Start here') : best(store, k) === null ? 'No score yet' : 'Best ' + best(store, k) + '%'}</em></a>`).join('')}</nav>
     <div class="paper"><h2>Changing up</h2><p>The engine pulls hardest near the top of its revs. Change up as the last shift lights come on, at about 11,500 to 12,000 rpm. Sooner and the revs drop too low. Later and it hits the limiter, stutters and stops gaining speed.</p>
-      <h2>Changing down</h2><p>Brake first, then change down one gear at a time as the lights go out. If you ask too soon, the lower gear would spin the engine too fast, so the gearbox refuses. Listen for the note: it falls, you click, it jumps back up.</p>
+      <h2>Changing down</h2><p>Brake first, then change down one gear at a time, each time as the last lights go out. When you brake hard they come about three a second, so learn the beat slowly first and use the lights to check it. If you ask too soon, the lower gear would spin the engine too fast, so the gearbox refuses. Listen for the note: it falls, you click, it jumps back up.</p>
       <h2>Which gear?</h2><p>Slow hairpins are usually 1st or 2nd. Medium corners are 3rd to 5th. Fast ones are 6th or higher. Be in the gear before you turn in.</p>
       <h2>On your PlayStation</h2><div class="map"><p><b>R2</b> Go</p><p><b>L2</b> Brake</p><p><b>${CR}</b> Gear up</p><p><b>${SQ}</b> Gear down</p></div>
       <p>Those are the usual controller buttons in EA’s F1 games. In the assists menu, set the gearbox to manual. If your game offers suggested gears, turn that on at first. Start in Time Trial, where nobody can hit you. The exact revs and gears change with the car and the track, so trust the lights in the game over the numbers here.</p>
@@ -146,16 +187,17 @@ export function gearsHome(page, store) {
 }
 
 export function gearsDrill(page, store, stage, holder, drill) {
-  const D = DRILLS[drill], scores = () => best(store, drill); let help = true, sim = new Sim(drill), on = false, snd = null, muted = false, raf = 0, last = 0, held = { go: 0, brake: 0 }, pad = {}, done = false, lm = '';
+  const school = drill === 'learn'; let level = school ? Math.min(6, (best(store, 'learn') || 0) + 1) : 0; const make = () => school ? new School(level) : new Sim(drill);
+  const D = DRILLS[drill], scores = () => best(store, drill); let help = true, sim = make(), on = false, snd = null, muted = false, raf = 0, last = 0, held = { go: 0, brake: 0 }, pad = {}, done = false, lm = '';
   try { help = localStorage.getItem('cutaway-help') !== 'off'; muted = localStorage.getItem('cutaway-mute') === 'on'; } catch (e) {}
   page.className = 'drill';
   page.innerHTML = `<header class="top"><a class="round" href="#gears" aria-label="Back to the gear trainer">${BACK}</a><h1>${D.t}</h1><button type="button" class="round" id="mute" aria-label="Sound" aria-pressed="${!muted}">${muted ? MUT : SPK}</button></header>
     <div class="slot"></div>
-    <div class="dash"><div class="lights" aria-hidden="true">${'<i></i>'.repeat(15)}</div><div class="nums"><p><b id="kmh">0</b><span>km/h</span></p><strong id="gear" aria-label="Gear">1</strong><p><b id="rpm">0</b><span>rpm</span></p></div></div>
+    <div class="dash"><div class="lights" aria-hidden="true">${'<i></i>'.repeat(15)}</div><div class="zone" aria-hidden="true" hidden><i class="win"></i><i class="nd"></i><i class="mk"></i><span>late</span><span>click here</span><span>too soon</span></div><div class="nums"><p><b id="kmh">0</b><span>km/h</span></p><strong id="gear" aria-label="Gear">1</strong><p><b id="rpm">0</b><span>rpm</span></p></div></div>
     <p class="call" id="call"></p><p class="msg" id="msg"></p>
     <div class="pads"><div class="pedals"><button type="button" data-k="brake"><small>L2</small>Brake</button><button type="button" data-k="go"><small>R2</small>Go</button></div>
       <div class="shift"><button type="button" data-k="down">${SQ}Down</button><button type="button" data-k="up">${CR}Up</button></div></div>
-    <div class="sheet"><div><h2></h2><p class="big2"></p><p class="txt"></p><div class="ctl2" role="group" aria-label="Help"><button type="button" data-h="1">Help on</button><button type="button" data-h="0">Help off</button></div><p class="hint"></p><button type="button" class="big" id="startB">Start</button><a href="#gears">All drills</a></div></div>`;
+    <div class="sheet"><div><h2></h2><p class="big2"></p><p class="txt"></p><div class="ctl2" role="group" aria-label="Help"><button type="button" data-h="1">Help on</button><button type="button" data-h="0">Help off</button></div><p class="hint"></p><button type="button" class="big" id="startB">Start</button>${school ? '<button type="button" class="line" id="demoB">Show me first</button>' : ''}<a href="#gears">All drills</a></div></div>`;
   $('.slot', page).replaceWith(holder);
   if (stage) { stage.show(drill === 'corners' ? roadScene(() => sim) : boxScene(() => sim), TONE); $('canvas', holder).setAttribute('aria-label', drill === 'corners' ? 'Your car on the road' : 'A gearbox with eight pairs of gears. The coloured pair is the one in use.'); $('canvas', holder).style.touchAction = 'none'; }
   const el = { l: [...page.querySelectorAll('.lights i')], k: $('#kmh', page), g: $('#gear', page), r: $('#rpm', page), c: $('#call', page), m: $('#msg', page), sheet: $('.sheet', page) }, B = Object.fromEntries([...page.querySelectorAll('[data-k]')].map(b => [b.dataset.k, b]));
@@ -163,11 +205,14 @@ export function gearsDrill(page, store, stage, holder, drill) {
   const setHelp = v => { help = v; try { localStorage.setItem('cutaway-help', v ? 'on' : 'off'); } catch (e) {} page.querySelectorAll('[data-h]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.h === '1') === v))); put($('.hint', page), v ? 'Slower, and the right button lights up. Scores are not saved.' : 'Full speed, no prompts. Your best score is saved.'); };
   const sheet = (h, big, txt, btn) => { put($('.sheet h2', page), h); put($('.big2', page), big); put($('.txt', page), txt); put($('#startB', page), btn); el.sheet.hidden = false; };
   page.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => setHelp(b.dataset.h === '1'))); setHelp(help);
-  sheet(D.t, '', D.d + (drill === 'corners' ? ' The board tells you the gear.' : ''), 'Start');
-  const begin = () => { if (!snd) snd = new Sound(); snd.wake(); snd.mute(muted); sim = new Sim(drill); sim.slow = help ? 0.55 : 1; held = { go: 0, brake: 0 }; done = false; on = true; el.sheet.hidden = true; last = 0; };
-  $('#startB', page).addEventListener('click', begin);
+  const zone = $('.zone', page), X = r => clamp((r - 6500) / 6000 * 100, 0, 100);
+  const levels = () => { const top = Math.min(6, (best(store, 'learn') || 0) + 1), box = $('.ctl2, .lv', page); box.className = 'lv'; box.setAttribute('aria-label', 'Level'); box.innerHTML = LEVELS.map((q, i) => `<button type="button" data-l="${i + 1}" aria-pressed="${i + 1 === level}" ${i + 1 > top ? 'disabled' : ''}>${i + 1}</button>`).join(''); box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { level = +b.dataset.l; intro(); })); };
+  const intro = () => { const q = LEVELS[level - 1]; sheet(`Level ${level}: ${q.t}`, '', q.d, 'Start'); put($('.hint', page), `Pass it by getting ${q.need} in a row. ${level < 6 ? 'Miss, and it slows down a little to help.' : 'This one never slows down.'}`); levels(); };
+  if (school) intro(); else sheet(D.t, '', D.d + (drill === 'corners' ? ' The board tells you the gear.' : ''), 'Start');
+  const begin = demo => { if (!snd) snd = new Sound(); snd.wake(); snd.mute(muted); sim = make(); if (school) { help = level < 5; sim.demo = demo === true; } else sim.slow = help ? 0.55 : 1; page.classList.toggle('auto', school && level < 4); held = { go: 0, brake: 0 }; done = false; on = true; el.sheet.hidden = true; last = 0; };
+  $('#startB', page).addEventListener('click', () => begin()); if (school) $('#demoB', page).addEventListener('click', () => begin(true));
   $('#mute', page).addEventListener('click', e => { muted = !muted; try { localStorage.setItem('cutaway-mute', muted ? 'on' : 'off'); } catch (x) {} const b = e.currentTarget; b.innerHTML = muted ? MUT : SPK; b.setAttribute('aria-pressed', String(!muted)); if (snd) { snd.wake(); snd.mute(muted); } });
-  const act = (k, dn) => { if (!on) return; if (k === 'go' || k === 'brake') held[k] = dn ? 1 : 0; else if (dn) sim[k](); };
+  const act = (k, dn) => { if (!on || sim.demo) return; if (k === 'go' || k === 'brake') held[k] = dn ? 1 : 0; else if (dn) sim[k](); };
   // The two pedals share one thumb: slide between them without lifting.
   const ped = $('.pedals', page), owner = new Map(), over = e => { const r = B.brake.getBoundingClientRect(); return e.clientY < r.bottom + 4 ? 'brake' : 'go'; }, sync = () => { const s = new Set(owner.values()); act('go', s.has('go')); act('brake', s.has('brake')); };
   ped.addEventListener('pointerdown', e => { e.preventDefault(); if (snd) snd.wake(); owner.set(e.pointerId, over(e)); try { ped.setPointerCapture(e.pointerId); } catch (x) {} sync(); }); ped.addEventListener('pointermove', e => { if (owner.has(e.pointerId)) { owner.set(e.pointerId, over(e)); sync(); } });
@@ -178,7 +223,10 @@ export function gearsDrill(page, store, stage, holder, drill) {
   addEventListener('keydown', key); addEventListener('keyup', key); page.addEventListener('touchmove', stop, { passive: false }); page.addEventListener('contextmenu', stop); document.addEventListener('visibilitychange', hide);
   const gamepad = () => { const p = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null; if (!p) return; const d = i => !!(p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.25)); for (const [i, k] of [[7, 'go'], [6, 'brake'], [0, 'up'], [2, 'down']]) { const n = d(i); if (n !== !!pad[k]) { pad[k] = n; if (!on && n && k === 'up') { begin(); return; } act(k, n); } } };
   const end = () => {
-    on = false; done = true; const n = sim.score(), old = scores(); if (!help) store.record('game:' + drill, n); const x = drill === 'corners' ? `Right gear in ${sim.rightGear} of 8 corners. ${sim.good} of ${sim.total} changes clean${sim.wide ? `, and ${sim.wide} too fast` : ''}.` : `${sim.good} of ${sim.total} changes clean.`;
+    on = false; done = true; if (snd) snd.set(4000, 0, 0, 0, 0, 0, true);
+    if (sim.demo) { intro(); put($('.sheet h2', page), 'Your turn'); return; }
+    if (school) { store.record('game:learn', level); const m = sim.misses, was = level; if (level < 6) { level++; intro(); put($('.sheet h2', page), `Level ${was} passed`); put($('.txt', page), `${m.soon + m.late ? `Misses on the way: ${m.soon} too soon, ${m.late} too late. ` : 'Not one miss. '}Next is ${LEVELS[level - 1].t.toLowerCase()}. ${LEVELS[level - 1].d}`); put($('#startB', page), `Start level ${level}`); } else { intro(); put($('.sheet h2', page), 'You have got it'); put($('.txt', page), 'Three clean stops in a row at full speed. Now try Corners with Help off, where you also choose when to brake.'); put($('#startB', page), 'Do it again'); } return; }
+    const n = sim.score(), old = scores(); if (!help) store.record('game:' + drill, n); const x = drill === 'corners' ? `Right gear in ${sim.rightGear} of 8 corners. ${sim.good} of ${sim.total} changes clean${sim.wide ? `, and ${sim.wide} too fast` : ''}.` : `${sim.good} of ${sim.total} changes clean.`;
     const why = sim.log.filter(q => !q[0]).map(q => q[1].split(':')[0]), e = why.filter(w => w === 'Early').length, l = why.filter(w => w === 'Late').length;
     sheet(n >= 90 ? 'Superb' : n >= 70 ? 'Getting there' : 'Keep at it', n + '%', `${x} ${sim.refused > Math.max(e, l) ? 'You asked for some gears too soon. Let the speed fall first.' : e > l ? 'Most misses were early. Wait for the last lights.' : l ? 'Most misses were late. Click sooner.' : ''} ${help ? (n >= 80 ? 'Try it with Help off.' : '') : old === null || n > old ? 'New best score.' : `Your best is ${old}%.`}`, 'Go again');
     if (snd) snd.set(4000, 0, 0, 0, 0, 0, true);
@@ -187,10 +235,10 @@ export function gearsDrill(page, store, stage, holder, drill) {
     const s = sim, r = s.rpm, lit = r >= 12150 ? 15 : clamp(Math.ceil((r - LIGHT0) / (11900 - LIGHT0) * 15), 0, 15), fl = r > 12150 && Math.floor(performance.now() / 60) % 2; el.l.forEach((q, i) => { q.className = i < lit && !fl ? (i < 5 ? 'a' : i < 10 ? 'b' : 'c') : ''; });
     put(el.k, String(Math.round(s.v))); put(el.g, String(s.g)); put(el.r, (Math.round(r / 100) * 100).toLocaleString('en-GB')); const cue = help && on ? s.cue() : '', p = help && on ? s.pedal() : '';
     B.up.classList.toggle('now', cue === 'up'); B.down.classList.toggle('now', cue === 'down'); B.go.classList.toggle('now', p === 'go' && !held.go); B.brake.classList.toggle('now', p === 'brake' && !held.brake); B.go.classList.toggle('on', !!held.go); B.brake.classList.toggle('on', !!held.brake);
-    if (s.drill === 'corners') { const br = on && s.inCorner <= 0 && s.pedal() === 'brake'; put(el.c, s.inCorner > 0 ? `${s.c.n}: hold on` : br ? `Brake! ${ord(s.c.g)} gear` : `${s.c.n}: ${ord(s.c.g)} gear, ${s.c.v} km/h, ${Math.max(0, Math.round(s.dist / 10) * 10)} m`); el.c.classList.toggle('hot', br); } else put(el.c, `Run ${Math.min(s.run + 1, D.runs)} of ${D.runs}`);
+    if (s.drill === 'corners') { const br = on && s.inCorner <= 0 && s.pedal() === 'brake'; put(el.c, s.inCorner > 0 ? `${s.c.n}: hold on` : br ? `Brake! ${ord(s.c.g)} gear` : `${s.c.n}: ${ord(s.c.g)} gear, ${s.c.v} km/h, ${Math.max(0, Math.round(s.dist / 10) * 10)} m`); el.c.classList.toggle('hot', br); } else if (school) { put(el.c, s.demo ? 'Watch and listen' : `Level ${level}: ${s.streak} of ${s.L.need} in a row`); B.down.classList.toggle('on', !!s.demo && s.hitAt !== undefined && s.time - s.hitAt < 0.1); zone.hidden = level > 4 && !s.failed; if (!zone.hidden) { const [lo, hi] = s.pause > 0 && s.hit ? s.hit.w : s.window(), z = zone.style; z.setProperty('--a', X(lo) + '%'); z.setProperty('--b', X(hi) + '%'); z.setProperty('--n', X(s.failed ? s.hit.r : s.rpm) + '%'); z.setProperty('--m', s.hit ? X(s.hit.r) + '%' : '-9%'); zone.dataset.s = s.hit ? s.hit.ok ? 'ok' : 'no' : ''; } } else put(el.c, `Run ${Math.min(s.run + 1, D.runs)} of ${D.runs}`);
     if (lm !== s.msg[0] + s.msgAt) { lm = s.msg[0] + s.msgAt; el.m.textContent = s.msg[0]; el.m.className = 'msg ' + s.msg[1]; }
   };
-  const tick = dt => { gamepad(); if (on) { sim.go = held.go; sim.brake = held.brake; let q = dt * sim.slow; while (q > 0) { sim.step(Math.min(q, 0.008)); q -= 0.008; } for (const e of sim.events.splice(0)) if (snd) snd.play(e); if (snd) snd.set(sim.rpm, sim.go && !sim.brake || sim.cruise > 0 && drill === 'down', sim.brake, sim.cut > 0, sim.limT > 0 && sim.rpm > LIMIT - 60, sim.v, document.hidden); if (sim.over) end(); } draw(); };
+  const tick = dt => { gamepad(); if (on) { sim.go = held.go; sim.brake = held.brake; let q = dt * sim.slow; while (q > 0) { sim.step(Math.min(q, 0.008)); q -= 0.008; } for (const e of sim.events.splice(0)) if (snd) snd.play(e); if (snd) snd.set(sim.rpm, sim.go && !sim.brake || sim.cruise > 0 && drill !== 'corners', sim.brake, sim.cut > 0, sim.limT > 0 && sim.rpm > LIMIT - 60, sim.v, document.hidden); if (sim.over) end(); } draw(); };
   const loop = now => { raf = requestAnimationFrame(loop); const dt = last ? Math.min(0.05, (now - last) / 1000) : 0; last = now; tick(dt); }; raf = requestAnimationFrame(loop);
   window.__gears = { sim: () => sim, tick, act, freeze: () => cancelAnimationFrame(raf), playing: () => on, sound: () => snd };
   return () => { cancelAnimationFrame(raf); if (snd) snd.close(); removeEventListener('keydown', key); removeEventListener('keyup', key); page.removeEventListener('touchmove', stop); page.removeEventListener('contextmenu', stop); document.removeEventListener('visibilitychange', hide); delete window.__gears; };

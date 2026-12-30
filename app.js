@@ -1,8 +1,8 @@
 // Saved progress, backup and start-up.
 import { start } from './view.js';
 import { LESSONS } from './lessons.js';
-export const VERSION = '1.1';
-const APP = 'cutaway', IDS = LESSONS.map(l => l.id), GAMES = ['game:up', 'game:down', 'game:corners'];
+export const VERSION = '1.2';
+const APP = 'cutaway', IDS = LESSONS.map(l => l.id), GAMES = ['game:learn', 'game:up', 'game:down', 'game:corners'];
 let db = null; const mem = new Map();
 
 function openDB() {

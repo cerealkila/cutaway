@@ -136,3 +136,10 @@ fieldset .wrong{border-color:var(--cut);background:#fbe2de;color:var(--ink)}
 .ctl2{display:flex;border:2px solid var(--ink);border-radius:8px;overflow:hidden}.ctl2 button{flex:1;min-height:46px;font-weight:650}.ctl2 [aria-pressed=true]{background:var(--ink);color:var(--paper)}
 @media (max-height:620px){.nums strong{font-size:56px}.dash{padding-top:8px}}
 @media (max-width:350px){.call{font-size:15px}}
+.zone{position:relative;height:38px;margin-top:10px;border-radius:5px;background:#46535d;overflow:hidden}.zone[hidden]{display:none}
+.zone .win{position:absolute;top:0;bottom:0;left:var(--a);width:calc(var(--b) - var(--a));background:#2f9e57}
+.zone .nd,.zone .mk{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;left:var(--n);background:var(--paper);z-index:2}.zone .mk{left:var(--m);width:8px;background:#f2b51d;z-index:3}.zone[data-s=no] .mk{background:#ff4436}
+.zone span{position:absolute;top:8px;font-size:14px;font-weight:650;line-height:22px;z-index:1}.zone span:nth-of-type(1){left:7px}.zone span:nth-of-type(2){left:calc((var(--a) + var(--b))/2);translate:-50% 0;white-space:nowrap}.zone span:nth-of-type(3){right:7px}
+.auto .pedals{opacity:.35;pointer-events:none}
+.lv{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.lv button{min-height:46px;border:2px solid var(--ink);border-radius:8px;font-weight:700}.lv [aria-pressed=true]{background:var(--ink);color:var(--paper)}.lv button:disabled{opacity:.35;cursor:default}
+.line{min-height:46px;border:2px solid var(--ink);border-radius:8px;font-weight:650}

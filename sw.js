@@ -1,5 +1,5 @@
 'use strict';
-var APP='cutaway',VERSION='2',CACHE=APP+'-shell-v'+VERSION;
+var APP='cutaway',VERSION='3',CACHE=APP+'-shell-v'+VERSION;
 var SHELL=['./','index.html','styles.css','app.js','view.js','gears.js','lessons.js','lessons2.js','draw.js','scenes.js','scenes2.js','models.js','three.module.min.js','archivo.woff2','manifest.json','icon.png','LICENSES.txt'];
 self.addEventListener('install',function(e){
   e.waitUntil(caches.open(CACHE).then(function(c){
